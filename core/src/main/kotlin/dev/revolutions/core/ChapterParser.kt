@@ -1,4 +1,4 @@
-package dev.revolutions.data
+package dev.revolutions.core
 
 /**
  * Pulls YouTube-style chapter timestamps out of a video description:
@@ -7,6 +7,9 @@ package dev.revolutions.data
  * Requires >= 2 timestamps so a lone "check out 3:15" doesn't become a chapter list.
  */
 object ChapterParser {
+    /** Bump whenever the parsing rules change, so the server parses stored descriptions again (#24). */
+    const val VERSION = 1
+
     private val ts = Regex("""(?<![\d:])(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?![\d:])""")
 
     data class Chapter(val label: String, val start: Float, val end: Float?)
