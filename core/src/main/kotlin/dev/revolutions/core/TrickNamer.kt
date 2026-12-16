@@ -1,4 +1,4 @@
-package dev.revolutions.data
+package dev.revolutions.core
 
 /**
  * Pulls a trick name out of a tutorial title, so videos teaching the same trick on different
@@ -18,6 +18,9 @@ object TrickNamer {
     }
 
     const val DEFAULT_STYLE = "1A"
+
+    /** Bump whenever the naming rules change, so the server names stored videos again (#24). */
+    const val VERSION = 1
 
     private val teaches = Regex("""\b(tutorials?|how to|breakdown|lessons?|learn)\b|\b(building )?trick #\d+""", RegexOption.IGNORE_CASE)
     private val style = Regex("""\b([1-5])a\b|\b(offstring)\b|\b(counterweight)\b""", RegexOption.IGNORE_CASE)
