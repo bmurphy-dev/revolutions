@@ -26,7 +26,7 @@ val BUILT_IN_CHANNELS = listOf(
     BuiltInChannel("@internationalyoyofederation", "International YoYo Federation", forNewAccounts = true),
     BuiltInChannel("@nationalyoyoleague", "National Yo-Yo League", forNewAccounts = true),
     BuiltInChannel("@spirityoyocontest", "Spirit Yo-yo Contest", forNewAccounts = true),
-    BuiltInChannel("@yoyovideoarchive", "yoyovideoarchive"),
+    BuiltInChannel("@yoyovideoarchive", "yoyovideoarchive", forNewAccounts = true),
 )
 
 /** The channel the first-run tutorial adds: the smallest built-in (about 100 videos), mostly tutorials. */
