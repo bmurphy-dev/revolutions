@@ -10,17 +10,15 @@ Collects yoyo tutorial videos from YouTube channels in one Android app, with A-B
 More screenshots are in [docs/screenshots](docs/screenshots). See [docs/SPEC.md](docs/SPEC.md) for the spec, data model and phased plan.
 
 ## Repository layout
-Everything lives in this repository as folders (#20). The Android app is still a complete app on its own: it talks to YouTube directly and keeps its data on the phone. The server and web app are being built alongside it, and the published APK won't change to use them until they're ready.
+This repository holds the Android app and the shared Kotlin core (#20). The Android app is still a complete app on its own: it talks to YouTube directly and keeps its data on the phone. The Revolutions server and web app are closed source and live in a separate private repository; the published APK won't change to use the server until it's ready.
 
 | Folder | What it is | Build it with |
 |---|---|---|
 | `app/` | The Android app | `./gradlew :app:assembleDebug` (see Setup below) |
 | `core/` | Shared Kotlin, no Android: classifier, trick namer, elements, chapters (#23) | `./gradlew :core:test` |
-| `server/` | Ktor API and import workers (#21) | `./gradlew :server:build` |
-| `web/` | TypeScript web app (#27), outside the Gradle build | `cd web && npm ci && npm run build` |
 | `docs/` | Spec, sideloading guide, screenshots | |
 
-`settings.gradle.kts` includes `app`, `core` and `server`. Work happens on short-lived branches off `main`, so one pull request can change the server and both clients together.
+`settings.gradle.kts` includes `app` and `core`. Work happens on short-lived branches off `main`.
 
 ## Install on a phone
 
@@ -35,15 +33,13 @@ See [docs/SIDELOADING.md](docs/SIDELOADING.md): install with [Obtainium](https:/
 On first launch nothing is imported: the app opens the channel picker (**Sources**), where you tick the built-in channels you want (`BUILT_IN_CHANNELS` in `data/Repository.kt`) or search for any other channel. The library refreshes on app start and with pull-to-refresh; there's no background sync.
 
 ## CI
-Each part has its own GitHub Actions workflow, run only when its folders change, to save Actions minutes. Changes to only Markdown files or `docs/` run none of them.
+The GitHub Actions workflow runs only when the app, `core/` or the Gradle build change, to save Actions minutes. Changes to only Markdown files or `docs/` don't run it.
 
 | Workflow | Runs when these change | Does |
 |---|---|---|
 | `android.yml` | `app/`, `core/`, the Gradle build (`gradle/`, `*.gradle.kts`, `gradle.properties`, `gradlew`) | Builds the APK; releases it from `main`, prereleases it from other branches |
-| `server.yml` | `server/`, `core/`, `deploy/`, the Gradle build | Builds and tests the server; publishes its images to GHCR, never as a Release |
-| `web.yml` | `web/` | Builds and tests the web app; it's deployed, never released |
 
-Every workflow ends with the **Obtainium release guard** (`.github/scripts/release-guard.sh`): it fails the run if the newest release isn't a `v0.1.<number>` release with exactly one APK, because Obtainium installs whatever that release holds. See [docs/SIDELOADING.md](docs/SIDELOADING.md#for-maintainers-how-releases-are-made).
+The workflow ends with the **Obtainium release guard** (`.github/scripts/release-guard.sh`): it fails the run if the newest release isn't a `v0.1.<number>` release with exactly one APK, because Obtainium installs whatever that release holds. See [docs/SIDELOADING.md](docs/SIDELOADING.md#for-maintainers-how-releases-are-made).
 
 The APK workflow (`android.yml`) builds the debug APK on every push and pull request that changes it:
 - **Releases:** on a push to `main` the workflow also publishes a GitHub Release (`v0.1.<commit count>`) with the signed APK, which Obtainium installs from.
@@ -84,4 +80,6 @@ Copyright © 2026 the Revolutions contributors.
 
 Revolutions is free software: you can redistribute it and/or modify it under the terms of the [GNU Affero General Public License](LICENSE), version 3 or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the license for details.
 
-In short: you can use, change and share the app, the server and the web app. If you share a changed version, or run one that other people use over a network, you must make your source code available under the same license.
+In short: you can use, change and share the Android app and the shared `core` module. If you share a changed version, or run one that other people use over a network, you must make your source code available under the same license.
+
+The Revolutions server and web app are not part of this repository and are not open source.

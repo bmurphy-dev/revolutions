@@ -7,9 +7,7 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Revolutions"
 
-// The monorepo layout (#20, #35): the Android client, the shared Kotlin core it and the
-// server both run, and the server. The web app (web/) has its own package.json and isn't
-// part of the Gradle build.
+// The Android client and the shared Kotlin core (#20, #35). The core is also used by the
+// Revolutions server, which lives in a separate private repository.
 include(":app")
 include(":core")
-include(":server")
