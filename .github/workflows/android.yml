@@ -35,6 +35,11 @@ jobs:
     name: Build debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The client build's server and Google sign-in (#26), from the repository's variables (not
+    # secret: they end up in the APK; kept out of the code so forks set their own).
+    env:
+      REVOLUTIONS_SERVER_URL: ${{ vars.REVOLUTIONS_SERVER_URL }}
+      GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
 
     steps:
       - name: Check out
@@ -96,39 +101,57 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      # Both builds (app/build.gradle.kts): client, the main app, and standalone.
+      - name: Build debug APKs
+        run: ./gradlew assembleClientDebug assembleStandaloneDebug --stacktrace
 
       # The shared core module's tests (classifier, trick names, elements) and the app's own.
       - name: Unit tests
-        run: ./gradlew :core:test testDebugUnitTest --stacktrace
+        run: ./gradlew :core:test testClientDebugUnitTest --stacktrace
 
-      # Same formula as app/build.gradle.kts: 0.1.<commit count>.
-      - name: Name the APK by version
+      # Same formula as app/build.gradle.kts: 0.1.<commit count>. The client APK keeps the name
+      # Obtainium installs follow; the standalone one is published on its own (see release).
+      - name: Name the APKs by version
         run: |
           version="0.1.$(git rev-list --count HEAD)${REVOLUTIONS_VERSION_SUFFIX:-}"
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          mv app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/revolutions-$version.apk"
+          mkdir -p out/client out/standalone
+          mv app/build/outputs/apk/client/debug/app-client-debug.apk "out/client/revolutions-$version.apk"
+          mv app/build/outputs/apk/standalone/debug/app-standalone-debug.apk "out/standalone/revolutions-standalone-$version.apk"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: revolutions-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: out/client/*.apk
           if-no-files-found: error
+
+      - name: Upload standalone APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: revolutions-standalone-apk
+          path: out/standalone/*.apk
+          if-no-files-found: error
+
+      # Room writes the database schema at build time; new versions get committed from here.
+      - name: Upload database schemas
+        uses: actions/upload-artifact@v4
+        with:
+          name: room-schemas
+          path: app/schemas
 
       # Lint doesn't gate the build yet.
       - name: Run lint
         id: lint
         continue-on-error: true
-        run: ./gradlew lintDebug --stacktrace
+        run: ./gradlew lintClientDebug --stacktrace
 
       - name: Upload lint report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: lint-report
-          path: app/build/reports/lint-results-debug.*
+          path: app/build/reports/lint-results-clientDebug.*
           if-no-files-found: warn
 
   # Every push to main publishes a GitHub Release with the APK, which Obtainium installs and
@@ -158,6 +181,32 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Revolutions $version" \
             --generate-notes
+
+      # The standalone build can't share the release: Obtainium installs need exactly one APK
+      # there (release-guard.sh). It goes out as its own prerelease, v0.1.<count>-standalone,
+      # keeping only the newest; standalone installs follow it in Obtainium with prereleases on
+      # and a "standalone" title filter (docs/SIDELOADING.md).
+      - name: Download standalone APK
+        uses: actions/download-artifact@v4
+        with:
+          name: revolutions-standalone-apk
+          path: standalone
+
+      - name: Publish the standalone build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk=$(ls standalone/revolutions-standalone-*.apk)
+          version=$(basename "$apk" .apk); version=${version#revolutions-standalone-}
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.prerelease) | .tag_name' |
+            { grep -xE 'v0\.1\.[0-9]+-standalone' || true; } |
+            while read -r tag; do gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes; done
+          gh release create "v$version-standalone" "$apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Revolutions $version standalone" \
+            --notes "The standalone build: everything stays on the phone and it calls YouTube with its own API key. The main app (the latest release) signs in and syncs with the Revolutions server."
 
   # Every push to another branch publishes a prerelease (tag v0.1.<count>-<branch>) to test on
   # a phone before merging. Obtainium and the "latest release" link skip prereleases unless

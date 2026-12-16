@@ -41,6 +41,8 @@ class Repository(
     private val api: YouTubeApi,
     private val scope: CoroutineScope,
     private val prefs: SharedPreferences,
+    /** The client build's server sync; null in the standalone build, which talks to YouTube. */
+    val server: ServerSync? = null,
 ) {
     private val key = BuildConfig.YOUTUBE_API_KEY
     private val syncLock = Mutex()
@@ -64,13 +66,34 @@ class Repository(
     }
     fun segments(videoId: String) = dao.segments(videoId)
     suspend fun video(id: String) = dao.video(id)
-    suspend fun toggleFavorite(id: String) = dao.toggleFavorite(id)
-    /** Deletes a channel with its videos, favorites, sections and saved loops (cascading). */
-    suspend fun deleteChannel(id: String) = dao.deleteChannel(id)
+    suspend fun toggleFavorite(id: String) { dao.toggleFavorite(id); changed(id) }
+    /**
+     * Deletes a channel with its videos, favorites, sections and saved loops (cascading). In
+     * the client build it leaves the user's library on the server too; their loops stay there.
+     */
+    suspend fun deleteChannel(id: String) { dao.deleteChannel(id); server?.recordChannelRemoved(id); pushSoon() }
     suspend fun loopCount(channelId: String) = dao.loopCount(channelId)
-    suspend fun saveSegment(s: SegmentEntity) = dao.insertSegment(s)
-    suspend fun deleteSegment(s: SegmentEntity) = dao.deleteSegment(s)
-    suspend fun updateSegment(s: SegmentEntity) = dao.updateSegment(s)
+    suspend fun saveSegment(s: SegmentEntity): Long {
+        val id = dao.insertSegment(s)
+        dao.segment(id)?.let { server?.recordLoop(it) }
+        pushSoon()
+        return id
+    }
+    suspend fun deleteSegment(s: SegmentEntity) { dao.deleteSegment(s); server?.recordLoop(s, deleted = true); pushSoon() }
+    suspend fun updateSegment(s: SegmentEntity) { dao.updateSegment(s); dao.segment(s.id)?.let { server?.recordLoop(it) }; pushSoon() }
+
+    /** Client build: records a video's user fields for upload. */
+    private suspend fun changed(vararg ids: String) {
+        val srv = server ?: return
+        ids.forEach { srv.recordVideo(it) }
+        pushSoon()
+    }
+
+    /** Client build: uploads changes shortly after they're made (several quick edits go together). */
+    private fun pushSoon() {
+        if (server == null) return
+        scope.launch { kotlinx.coroutines.delay(2000); runSync() }
+    }
     suspend fun segment(id: Long) = dao.segment(id)
 
     /** Every video in Tricks, grouped by the trick it teaches. Rebuilt off the main thread. */
@@ -78,7 +101,7 @@ class Repository(
         combine(dao.tricksWithChannel(), dao.trickAliases()) { v, a -> TrickIndex.build(v, a) }.flowOn(Dispatchers.Default)
 
     /** Puts one video under [name]; null = back to automatic, "" = not one trick. */
-    suspend fun setVideoTrick(id: String, name: String?) = dao.setUserTrick(id, name?.trim())
+    suspend fun setVideoTrick(id: String, name: String?) { dao.setUserTrick(id, name?.trim()); changed(id) }
 
     /**
      * Renames a trick, or merges it into another when [name] matches one. Applies to the
@@ -93,16 +116,24 @@ class Repository(
         val previousUserTricks = group.videos.mapNotNull { vc -> vc.video.userTrick?.takeIf { it.isNotEmpty() }?.let { vc.video.id to it } }
         dao.upsertAliases(autoKeys.map { TrickAlias(it, clean) })
         dao.renameUserTricks(group.videos.map { it.video.id }, clean)
+        autoKeys.forEach { server?.recordAlias(it, clean) }
+        changed(*previousUserTricks.map { it.first }.toTypedArray())
         return {
             dao.deleteAliases(autoKeys)
             dao.upsertAliases(previousAliases)
             previousUserTricks.forEach { (id, n) -> dao.setUserTrick(id, n) }
+            val before = previousAliases.associateBy { it.key }
+            autoKeys.forEach { server?.recordAlias(it, before[it]?.name) }
+            changed(*previousUserTricks.map { it.first }.toTypedArray())
         }
     }
 
     /** Records that a saved loop was practised, and at what speed, for the recent list. */
     fun markLoopUsed(id: Long, rate: String) {
-        scope.launch { dao.markLoopUsed(id, System.currentTimeMillis(), rate) }
+        scope.launch {
+            dao.markLoopUsed(id, System.currentTimeMillis(), rate)
+            dao.segment(id)?.let { server?.recordLoop(it) }
+        }
     }
 
     /**
@@ -122,7 +153,7 @@ class Repository(
      */
     suspend fun videoAspect(id: String): Float? {
         dao.video(id)?.aspect?.let { return it }
-        if (key.isBlank()) return null
+        if (server != null || key.isBlank()) return null
         return try {
             api.videos(id, part = "player", key = key).items.firstOrNull()?.aspect?.also { dao.setAspect(id, it) }
         } catch (e: CancellationException) {
@@ -141,7 +172,7 @@ class Repository(
         val resume = sec.takeIf {
             durationSec >= RESUME_MIN_VIDEO_SEC && it >= RESUME_MIN_SEC && it <= durationSec - RESUME_END_MARGIN_SEC
         }
-        scope.launch { dao.setResume(id, resume, System.currentTimeMillis()) }
+        scope.launch { dao.setResume(id, resume, System.currentTimeMillis()); server?.recordVideo(id) }
     }
 
     /**
@@ -154,7 +185,8 @@ class Repository(
     suspend fun removeFromHistory(id: String): suspend () -> Unit {
         val at = dao.video(id)?.lastPlayedAt
         dao.setLastPlayed(id, null)
-        return { if (at != null) dao.setLastPlayed(id, at) }
+        changed(id)
+        return { if (at != null) { dao.setLastPlayed(id, at); changed(id) } }
     }
 
     /**
@@ -164,13 +196,15 @@ class Repository(
     suspend fun clearHistory(): suspend () -> Unit {
         val previous = dao.playedAt()
         dao.clearHistory()
-        return { dao.setPlayedAt(previous) }
+        changed(*previous.map { it.id }.toTypedArray())
+        return { dao.setPlayedAt(previous); changed(*previous.map { it.id }.toTypedArray()) }
     }
 
     /** Move a video into or out of the Tricks view. Pass null to go back to the automatic choice. */
-    suspend fun setInTricks(id: String, inTricks: Boolean?) = dao.setUserKind(
-        id, inTricks?.let { if (it) Classifier.TUTORIAL else Classifier.OTHER },
-    )
+    suspend fun setInTricks(id: String, inTricks: Boolean?) {
+        dao.setUserKind(id, inTricks?.let { if (it) Classifier.TUTORIAL else Classifier.OTHER })
+        changed(id)
+    }
 
     /** Starts (or joins) a full sync in the background. Safe to call repeatedly. */
     fun syncInBackground() {
@@ -183,6 +217,10 @@ class Repository(
      * background sync, which already fetched their newest page.
      */
     suspend fun refreshNew(): Int = refreshLock.withLock {
+        server?.let { srv ->
+            check(srv.user.value != null) { "Sign in to sync" }
+            return@withLock syncLock.withLock { srv.sync { } }
+        }
         requireKey()
         var added = 0
         for (ch in dao.channelsOnce().filter { it.backfillDone }) step { added += syncNew(ch) }
@@ -194,6 +232,7 @@ class Repository(
 
     /** Resolves a built-in channel by handle, stores it and starts importing its videos. */
     suspend fun addBuiltIn(channel: BuiltInChannel) {
+        server?.let { it.addChannel(channel.handle); syncInBackground(); return }
         requireKey()
         val item = api.channels(forHandle = channel.handle, key = key).items.firstOrNull()
             ?: error("${channel.name} wasn't found on YouTube")
@@ -207,9 +246,14 @@ class Repository(
      * (1 unit); anything else is a YouTube search (100 units), so call this on submit only.
      */
     suspend fun findChannels(input: String): List<ChannelItem> {
-        requireKey()
         val q = input.trim()
         if (q.isEmpty()) return emptyList()
+        server?.let { srv ->
+            return srv.search(q).map {
+                ChannelItem(it.id, ChannelSnippet(it.title, it.handle, Thumbs(medium = it.thumbnailUrl?.let(::Thumb))), ChannelContentDetails(RelatedPlaylists("")))
+            }
+        }
+        requireKey()
         val looksExact = q.startsWith("@") || q.contains("youtube.com") || Regex("""^UC[\w-]{22}$""").matches(q)
         if (looksExact) return listOfNotNull(resolveChannel(q))
         val ids = api.searchChannels(q = q, maxResults = 10, key = key).items.mapNotNull { it.id.channelId }
@@ -223,12 +267,18 @@ class Repository(
      * it. One page of its uploads playlist: 1 unit. Nothing is stored.
      */
     suspend fun newestUploads(item: ChannelItem, count: Int = 3): List<PlaylistItem> {
+        server?.let { srv ->
+            return srv.preview(item.id).take(count).map {
+                PlaylistItem(PlaylistSnippet(it.title, "", it.publishedAt.orEmpty(), Thumbs(medium = it.thumbnailUrl?.let(::Thumb))), PlaylistContentDetails(it.videoId, it.publishedAt))
+            }
+        }
         requireKey()
         return api.playlistItems(item.contentDetails.relatedPlaylists.uploads, maxResults = count, key = key).items
     }
 
     /** Stores a channel found by [findChannels] as user-added and starts importing it. */
     suspend fun addFound(item: ChannelItem) {
+        server?.let { it.addChannel(item.id); syncInBackground(); return }
         if (!dao.hasChannel(item.id)) dao.upsertChannel(item.toEntity())
         syncInBackground()
     }
@@ -236,6 +286,7 @@ class Repository(
     private fun requireKey() = check(key.isNotBlank()) { "Set YOUTUBE_API_KEY in local.properties" }
 
     private suspend fun runSync() {
+        server?.let { return runServerSync(it) }
         reclassifyIfRulesChanged()
         if (key.isBlank()) {
             _status.value = SyncStatus(message = "Set YOUTUBE_API_KEY in local.properties")
@@ -277,6 +328,40 @@ class Repository(
         } finally {
             syncLock.unlock()
         }
+    }
+
+    /**
+     * Client build: one sync with the server, then, while channels are still importing there,
+     * their progress and another look every half minute.
+     */
+    private suspend fun runServerSync(srv: ServerSync) {
+        if (srv.user.value == null) { _status.value = SyncStatus(message = "Not signed in: changes stay on this phone"); return }
+        if (!syncLock.tryLock()) return
+        var importing = false
+        try {
+            srv.sync { _status.value = SyncStatus(running = true, message = it) }
+            val waiting = srv.importing()
+            importing = waiting.isNotEmpty()
+            _status.value = if (!importing) SyncStatus() else {
+                val (ch, imp) = waiting.first()
+                val total = imp?.total
+                SyncStatus(
+                    running = true,
+                    message = "Importing ${ch.title.ifEmpty { "a channel" }} on the server" +
+                        (if (imp != null) " (${imp.done}${total?.let { " of $it" } ?: ""} videos)" else "") +
+                        (if (waiting.size > 1) " and ${waiting.size - 1} more" else ""),
+                    progress = if (imp != null && total != null && total > 0) imp.done.toFloat() / total else null,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Server sync failed", e)
+            _status.value = SyncStatus(message = "Offline: changes are saved and will sync later.")
+        } finally {
+            syncLock.unlock()
+        }
+        if (importing) scope.launch { kotlinx.coroutines.delay(30_000); runSync() }
     }
 
     private fun report(message: String, done: Int, total: Int) {
