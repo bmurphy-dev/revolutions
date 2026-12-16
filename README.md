@@ -9,6 +9,17 @@ Collects yoyo tutorial videos from YouTube channels in one Android app, with A-B
 
 More screenshots are in [docs/screenshots](docs/screenshots). See [docs/SPEC.md](docs/SPEC.md) for the spec, data model and phased plan.
 
+## Repository layout
+This repository holds the Android app and the shared Kotlin core (#20). The Android app is still a complete app on its own: it talks to YouTube directly and keeps its data on the phone. The Revolutions server and web app are closed source and live in a separate private repository; the published APK won't change to use the server until it's ready.
+
+| Folder | What it is | Build it with |
+|---|---|---|
+| `app/` | The Android app | `./gradlew :app:assembleDebug` (see Setup below) |
+| `core/` | Shared Kotlin, no Android: classifier, trick namer, elements, chapters (#23) | `./gradlew :core:test` |
+| `docs/` | Spec, sideloading guide, screenshots | |
+
+`settings.gradle.kts` includes `app` and `core`. Work happens on short-lived branches off `main`.
+
 ## Install on a phone
 
 See [docs/SIDELOADING.md](docs/SIDELOADING.md): install with [Obtainium](https://github.com/ImranR98/Obtainium) from this repo's Releases (updates in one tap), or download the APK by hand. Every merge to `main` publishes a release.
@@ -22,7 +33,15 @@ See [docs/SIDELOADING.md](docs/SIDELOADING.md): install with [Obtainium](https:/
 On first launch nothing is imported: the app opens the channel picker (**Sources**), where you tick the built-in channels you want (`BUILT_IN_CHANNELS` in `data/Repository.kt`) or search for any other channel. The library refreshes on app start and with pull-to-refresh; there's no background sync.
 
 ## CI
-GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every push and pull request that changes code (changes to only Markdown files or `docs/` skip it, to save Actions minutes).
+The GitHub Actions workflow runs only when the app, `core/` or the Gradle build change, to save Actions minutes. Changes to only Markdown files or `docs/` don't run it.
+
+| Workflow | Runs when these change | Does |
+|---|---|---|
+| `android.yml` | `app/`, `core/`, the Gradle build (`gradle/`, `*.gradle.kts`, `gradle.properties`, `gradlew`) | Builds the APK; releases it from `main`, prereleases it from other branches |
+
+The workflow ends with the **Obtainium release guard** (`.github/scripts/release-guard.sh`): it fails the run if the newest release isn't a `v0.1.<number>` release with exactly one APK, because Obtainium installs whatever that release holds. See [docs/SIDELOADING.md](docs/SIDELOADING.md#for-maintainers-how-releases-are-made).
+
+The APK workflow (`android.yml`) builds the debug APK on every push and pull request that changes it:
 - **Releases:** on a push to `main` the workflow also publishes a GitHub Release (`v0.1.<commit count>`) with the signed APK, which Obtainium installs from.
 - **Test builds:** a push to any other branch publishes a prerelease (`v0.1.<commit count>-<branch>`) to try on a phone before merging; each branch keeps only its newest, and they're deleted with the branch. See [docs/SIDELOADING.md](docs/SIDELOADING.md#test-builds-from-a-branch).
 - **Download the APK:** open the run under the repo's **Actions** tab and grab the `revolutions-debug-apk` artifact at the bottom of the summary page (it's a zip containing `app-debug.apk`). Lint runs too, but doesn't fail the build yet; its report is the `lint-report` artifact.
@@ -61,4 +80,6 @@ Copyright © 2026 the Revolutions contributors.
 
 Revolutions is free software: you can redistribute it and/or modify it under the terms of the [GNU Affero General Public License](LICENSE), version 3 or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the license for details.
 
-In short: you can use, change and share the app, the server and the web app. If you share a changed version, or run one that other people use over a network, you must make your source code available under the same license.
+In short: you can use, change and share the Android app and the shared `core` module. If you share a changed version, or run one that other people use over a network, you must make your source code available under the same license.
+
+The Revolutions server and web app are not part of this repository and are not open source.
