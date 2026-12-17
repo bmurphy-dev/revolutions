@@ -133,9 +133,21 @@ class ServerSync(
         return added
     }
 
-    /** Channels still importing on the server, with their progress, to show while waiting. */
-    suspend fun importing(): List<Pair<ChannelEntity, ServerImport?>> =
-        dao.channelsOnce().filter { !it.backfillDone }.map { it to runCatching { api.importProgress(it.id) }.getOrNull() }
+    /**
+     * Channels still importing on the server, with their progress, to show while waiting. One
+     * that has finished is marked done and its videos fetched.
+     */
+    suspend fun importing(): List<Pair<ChannelEntity, ServerImport?>> {
+        val waiting = mutableListOf<Pair<ChannelEntity, ServerImport?>>()
+        for (ch in dao.channelsOnce().filter { !it.backfillDone }) {
+            val imp = runCatching { api.importProgress(ch.id) }.getOrNull()
+            if (imp != null && (imp.status == "done" || imp.status == "failed")) {
+                dao.setImported(ch.id, true, now())
+                pullLibrary(ch.id)
+            } else waiting += ch to imp
+        }
+        return waiting
+    }
 
     /** Uploads every pending change, a batch at a time. */
     private suspend fun push() {
@@ -200,13 +212,21 @@ class ServerSync(
         }
     }
 
-    private suspend fun pullUserData() {
+    private suspend fun pullUserData(again: Boolean = true) {
         val waiting = dao.pendingKeys().toSet()
+        val followed = mutableSetOf<String>()
         do {
             val page = api.sync(syncCursor)
+            // Channels added on another device (or the web): their videos can be older than the
+            // library cursor, so they're fetched whole below.
+            page.changes.channels.filter { !it.deleted && !dao.hasChannel(it.channelId) }.mapTo(followed) { it.channelId }
             apply(page.changes, waiting)
             syncCursor = page.cursor
         } while (page.more)
+        if (followed.isEmpty()) return
+        followed.forEach { pullLibrary(it) }
+        // The user's rows on those videos were skipped (the videos weren't here): read them again.
+        if (again) { syncCursor = "0"; pullUserData(again = false) }
     }
 
     /** Server rows win, except where this device has a newer change still waiting to go up. */
