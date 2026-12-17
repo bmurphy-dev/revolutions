@@ -37,5 +37,5 @@ val STARTER_CHANNEL = BUILT_IN_CHANNELS.first { it.handle == "@Junyilin" }
  * core over its stored titles and descriptions when this changes (#24).
  */
 object Processing {
-    val VERSION = "classifier-${Classifier.VERSION}.elements-${Elements.VERSION}.tricks-${TrickNamer.VERSION}.chapters-${ChapterParser.VERSION}"
+    val VERSION = "classifier-${Classifier.VERSION}.elements-${Elements.VERSION}.tricks-${TrickNamer.VERSION}.chapters-${ChapterParser.VERSION}.contests-${ContestNamer.VERSION}"
 }
