@@ -41,7 +41,7 @@ class Repository(
     private val api: YouTubeApi,
     private val scope: CoroutineScope,
     private val prefs: SharedPreferences,
-    /** The client build's server sync; null in the standalone build, which talks to YouTube. */
+    /** Server sync; null only in a local build without SERVER_URL, which talks to YouTube itself. */
     val server: ServerSync? = null,
 ) {
     private val key = BuildConfig.YOUTUBE_API_KEY

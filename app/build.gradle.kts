@@ -43,24 +43,9 @@ android {
         // ID token's audience; the Android client (package + signing SHA-1) only has to exist.
         buildConfigField("String", "SERVER_URL", "\"${setting("REVOLUTIONS_SERVER_URL")}\"")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${setting("GOOGLE_WEB_CLIENT_ID")}\"")
-    }
-
-    // Two builds of one app (same package, so either updates the other):
-    // - client, the main one: signs in and syncs with the Revolutions server (#26). No YouTube
-    //   Data API key in the app; the server does that work.
-    // - standalone: everything on the phone, calling YouTube with its own API key.
-    flavorDimensions += "mode"
-    productFlavors {
-        create("client") {
-            dimension = "mode"
-            buildConfigField("boolean", "CLIENT", "true")
-            buildConfigField("String", "YOUTUBE_API_KEY", "\"\"")
-        }
-        create("standalone") {
-            dimension = "mode"
-            buildConfigField("boolean", "CLIENT", "false")
-            buildConfigField("String", "YOUTUBE_API_KEY", "\"${localProps.getProperty("YOUTUBE_API_KEY", "")}\"")
-        }
+        // Local development only: a build without SERVER_URL talks to YouTube itself with this
+        // key from local.properties. CI and releases always set SERVER_URL, so it stays empty there.
+        buildConfigField("String", "YOUTUBE_API_KEY", "\"${localProps.getProperty("YOUTUBE_API_KEY", "")}\"")
     }
 
     // One signing key for every build, so APKs from CI and from any machine update each other

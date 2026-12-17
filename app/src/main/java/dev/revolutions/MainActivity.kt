@@ -65,9 +65,9 @@ class RevolutionsApp : Application() {
     val settings by lazy { Settings(getSharedPreferences("settings", MODE_PRIVATE)) }
     private val db by lazy { YoyoDb.create(this) }
 
-    /** The client build's sync with the server; null in the standalone build. */
+    /** Sync with the server; null only in a local build without SERVER_URL (dev fallback). */
     private val server by lazy {
-        if (!BuildConfig.CLIENT || BuildConfig.SERVER_URL.isBlank()) null
+        if (BuildConfig.SERVER_URL.isBlank()) null
         else ServerSync(
             db.dao(),
             getSharedPreferences("server", MODE_PRIVATE),
