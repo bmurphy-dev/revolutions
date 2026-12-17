@@ -12,6 +12,9 @@ val localProps = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
+/** A build setting from local.properties, else the environment (CI); "" when neither has it. */
+fun setting(name: String): String = localProps.getProperty(name) ?: providers.environmentVariable(name).getOrElse("")
+
 /** Commits in HEAD's history (CI checks out the full history for this); 1 if git isn't available. */
 val buildNumber: Int = runCatching {
     providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt()
@@ -35,7 +38,29 @@ android {
         // matches their tag too.
         versionCode = buildNumber
         versionName = "0.1.$buildNumber" + providers.environmentVariable("REVOLUTIONS_VERSION_SUFFIX").getOrElse("")
-        buildConfigField("String", "YOUTUBE_API_KEY", "\"${localProps.getProperty("YOUTUBE_API_KEY", "")}\"")
+        // The client build's server and Google sign-in (#26). Not in the repository: from
+        // local.properties, or in CI from the repository's variables. The web client ID is the
+        // ID token's audience; the Android client (package + signing SHA-1) only has to exist.
+        buildConfigField("String", "SERVER_URL", "\"${setting("REVOLUTIONS_SERVER_URL")}\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${setting("GOOGLE_WEB_CLIENT_ID")}\"")
+    }
+
+    // Two builds of one app (same package, so either updates the other):
+    // - client, the main one: signs in and syncs with the Revolutions server (#26). No YouTube
+    //   Data API key in the app; the server does that work.
+    // - standalone: everything on the phone, calling YouTube with its own API key.
+    flavorDimensions += "mode"
+    productFlavors {
+        create("client") {
+            dimension = "mode"
+            buildConfigField("boolean", "CLIENT", "true")
+            buildConfigField("String", "YOUTUBE_API_KEY", "\"\"")
+        }
+        create("standalone") {
+            dimension = "mode"
+            buildConfigField("boolean", "CLIENT", "false")
+            buildConfigField("String", "YOUTUBE_API_KEY", "\"${localProps.getProperty("YOUTUBE_API_KEY", "")}\"")
+        }
     }
 
     // One signing key for every build, so APKs from CI and from any machine update each other
@@ -92,6 +117,11 @@ dependencies {
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
+
+    // Sign in with Google for the client build (#26).
+    implementation(libs.credentials)
+    implementation(libs.credentials.play.services)
+    implementation(libs.googleid)
 
     implementation(libs.retrofit)
     implementation(libs.retrofit.kotlinx.serialization)

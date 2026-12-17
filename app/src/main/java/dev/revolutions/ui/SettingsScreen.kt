@@ -9,6 +9,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.*
@@ -39,24 +40,52 @@ class Settings(private val prefs: SharedPreferences) {
     var hiddenElements by mutableStateOf(prefs.getStringSet(KEY_HIDDEN_ELEMENTS, null).orEmpty().toSet())
         private set
 
-    fun updateHiddenElements(keys: Set<String>) {
+    /** Client build: told about each change the user makes, to sync it ([SYNCED] keys). */
+    var onChange: ((key: String, value: String?) -> Unit)? = null
+    var onHiddenChange: ((element: String, hidden: Boolean) -> Unit)? = null
+
+    fun updateHiddenElements(keys: Set<String>, fromSync: Boolean = false) {
+        val before = hiddenElements
         hiddenElements = keys
         prefs.edit { putStringSet(KEY_HIDDEN_ELEMENTS, keys) }
+        if (!fromSync) {
+            (keys - before).forEach { onHiddenChange?.invoke(it, true) }
+            (before - keys).forEach { onHiddenChange?.invoke(it, false) }
+        }
     }
 
-    fun updateTheme(mode: ThemeMode) {
+    fun updateTheme(mode: ThemeMode, fromSync: Boolean = false) {
         theme = mode
         prefs.edit { putString(KEY_THEME, mode.name) }
+        if (!fromSync) onChange?.invoke("theme", mode.name.takeIf { mode != ThemeMode.System })
     }
 
-    fun updateDefaultSpeed(speed: Speed?) {
+    fun updateDefaultSpeed(speed: Speed?, fromSync: Boolean = false) {
         defaultSpeed = speed
         prefs.edit { if (speed == null) remove(KEY_RATE) else putString(KEY_RATE, speed.key) }
+        if (!fromSync) onChange?.invoke("default_speed", speed?.key)
     }
 
-    fun updateFrameStep(frames: Int) {
+    fun updateFrameStep(frames: Int, fromSync: Boolean = false) {
         frameStep = frames
         prefs.edit { putInt(KEY_FRAME_STEP, frames) }
+        if (!fromSync) onChange?.invoke("frame_step", frames.toString())
+    }
+
+    /** The synced settings as the server keeps them; null values are the defaults. */
+    fun synced(): Map<String, String?> = mapOf(
+        "theme" to theme.name.takeIf { theme != ThemeMode.System },
+        "default_speed" to defaultSpeed?.key,
+        "frame_step" to frameStep.takeIf { it != DEFAULT_FRAME_STEP }?.toString(),
+    )
+
+    /** A setting changed on another device. Unknown keys (web-only ones) are ignored. */
+    fun applySynced(key: String, value: String?) {
+        when (key) {
+            "theme" -> updateTheme(ThemeMode.entries.firstOrNull { it.name == value } ?: ThemeMode.System, fromSync = true)
+            "default_speed" -> updateDefaultSpeed(Speed.fromKey(value), fromSync = true)
+            "frame_step" -> updateFrameStep(value?.toIntOrNull() ?: DEFAULT_FRAME_STEP, fromSync = true)
+        }
     }
 
     private companion object {
@@ -71,7 +100,13 @@ val LocalSettings = staticCompositionLocalOf<Settings?> { null }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(settings: Settings, onShowTutorial: () -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(
+    settings: Settings,
+    onShowTutorial: () -> Unit,
+    onBack: () -> Unit,
+    /** Client build only: the account section. */
+    account: AccountSection? = null,
+) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -81,6 +116,33 @@ fun SettingsScreen(settings: Settings, onShowTutorial: () -> Unit, onBack: () ->
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
+            if (account != null) {
+                SectionHeader("Account")
+                var confirmSignOut by remember { mutableStateOf(false) }
+                if (account.email != null) {
+                    ListItem(
+                        headlineContent = { Text(account.email) },
+                        supportingContent = { Text("Your loops, favorites and channels sync with the Revolutions server") },
+                        leadingContent = { Icon(Icons.Default.AccountCircle, null) },
+                        trailingContent = { TextButton(onClick = { confirmSignOut = true }) { Text("Sign out") } },
+                    )
+                } else {
+                    ListItem(
+                        headlineContent = { Text("Not signed in") },
+                        supportingContent = { Text("Sign in to sync with the web app and your other devices") },
+                        leadingContent = { Icon(Icons.Default.AccountCircle, null) },
+                        trailingContent = { Button(onClick = account.onSignIn) { Text("Sign in") } },
+                    )
+                }
+                if (confirmSignOut) AlertDialog(
+                    onDismissRequest = { confirmSignOut = false },
+                    title = { Text("Sign out?") },
+                    text = { Text("Your data stays on the server and comes back when you sign in again. Changes not synced yet are lost.") },
+                    confirmButton = { TextButton(onClick = { confirmSignOut = false; account.onSignOut() }) { Text("Sign out") } },
+                    dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
+                )
+            }
+
             SectionHeader("Revolution")
             SettingLabel(
                 "Default loop speed",
@@ -148,6 +210,9 @@ fun SettingsScreen(settings: Settings, onShowTutorial: () -> Unit, onBack: () ->
 
 /** Where the source is, as the AGPL asks (LICENSE, section 13). A fork points this at its own copy. */
 const val SOURCE_URL = "https://github.com/oomkilled137/revolutions"
+
+/** The client build's account row: who's signed in (null: nobody) and what the buttons do. */
+class AccountSection(val email: String?, val onSignIn: () -> Unit, val onSignOut: () -> Unit)
 
 /** Choices for how many frames the frame buttons move. */
 private val FRAME_STEP_OPTIONS = listOf(1, 5, 10, 15, 30)

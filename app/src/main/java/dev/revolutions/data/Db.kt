@@ -87,6 +87,8 @@ data class SegmentEntity(
     val lastUsedAt: Long? = null,
     /** [dev.revolutions.ui.Speed.key]: a YouTube rate name, or "FRAMES" for frame by frame. */
     val lastRate: String? = null,
+    /** Saved loops in the client build: the loop's id on the server (a UUID made here). */
+    val syncId: String? = null,
 )
 
 /**
@@ -111,6 +113,14 @@ data class VideoElement(
     val element: String,
     val sec: Float? = null,
 )
+
+/**
+ * Client build: a change made on this device that the server hasn't confirmed yet. One row per
+ * thing changed ([kind] + [key]); a newer change to the same thing replaces it. [json] is the
+ * row as the server takes it (a SyncLoop, SyncVideoState, ...), made when the change happened.
+ */
+@Entity(tableName = "pending_changes", primaryKeys = ["kind", "key"])
+data class PendingChange(val kind: String, val key: String, val json: String, val at: Long)
 
 /** A video with its channel's name, for grouping by trick. */
 data class VideoWithChannel(@Embedded val video: VideoEntity, val channelTitle: String)
@@ -266,15 +276,62 @@ interface YoyoDao {
 
     @Delete suspend fun deleteSegment(s: SegmentEntity)
     @Update suspend fun updateSegment(s: SegmentEntity)
+
+    // ---- Client build: syncing with the server ------------------------------------------------
+
+    @Upsert suspend fun putPending(c: PendingChange)
+    /** What goes up with POST /me/sync ("add" rows are channels waiting for POST /channels). */
+    @Query("SELECT * FROM pending_changes WHERE kind != 'add' ORDER BY at LIMIT :limit") suspend fun pendingUploads(limit: Int): List<PendingChange>
+    @Query("SELECT * FROM pending_changes WHERE kind = 'add' ORDER BY at") suspend fun pendingAdds(): List<PendingChange>
+    @Query("SELECT kind || ':' || `key` FROM pending_changes") suspend fun pendingKeys(): List<String>
+    /** Only rows not changed again since they were read, so a newer change still goes up. */
+    @Query("DELETE FROM pending_changes WHERE kind = :kind AND `key` = :key AND at = :at")
+    suspend fun donePending(kind: String, key: String, at: Long)
+    @Query("SELECT COUNT(*) FROM pending_changes") fun pendingCount(): Flow<Int>
+
+    @Query("SELECT * FROM segments WHERE source = 'user'") suspend fun userLoops(): List<SegmentEntity>
+    @Query("SELECT * FROM segments WHERE syncId = :syncId") suspend fun loopBySyncId(syncId: String): SegmentEntity?
+    @Query("UPDATE segments SET syncId = :syncId WHERE id = :id") suspend fun setSyncId(id: Long, syncId: String)
+    @Query("DELETE FROM segments WHERE syncId = :syncId") suspend fun deleteLoopBySyncId(syncId: String)
+    @Query("DELETE FROM segments WHERE videoId IN (:ids) AND source = 'chapter'") suspend fun deleteChapters(ids: List<String>)
+
+    /** Videos with anything of the user's on them: favorite, fixes, resume point or history. */
+    @Query(
+        """SELECT * FROM videos WHERE favorite = 1 OR userKind IS NOT NULL OR userTrick IS NOT NULL
+             OR resumeSec IS NOT NULL OR lastPlayedAt IS NOT NULL"""
+    )
+    suspend fun videosWithUserData(): List<VideoEntity>
+    @Query("SELECT * FROM videos WHERE id IN (:ids)") suspend fun videosByIds(ids: List<String>): List<VideoEntity>
+    @Query("SELECT * FROM trick_aliases") suspend fun aliasesOnce(): List<TrickAlias>
+    @Query(
+        """UPDATE videos SET favorite = :favorite, userKind = :userKind, userTrick = :userTrick,
+             resumeSec = :resumeSec, lastPlayedAt = :lastPlayedAt WHERE id = :id"""
+    )
+    suspend fun setUserState(id: String, favorite: Boolean, userKind: String?, userTrick: String?, resumeSec: Float?, lastPlayedAt: Long?)
+    /** The catalog's part of a video, keeping the user's fields. */
+    @Query(
+        """UPDATE videos SET channelId = :channelId, title = :title, publishedAt = :publishedAt,
+             thumbnailUrl = :thumbnailUrl, kind = :kind, durationSec = :durationSec, wasLive = :wasLive,
+             aspect = :aspect, elementsVersion = :elementsVersion WHERE id = :id"""
+    )
+    suspend fun setCatalog(
+        id: String, channelId: String, title: String, publishedAt: String, thumbnailUrl: String?, kind: String,
+        durationSec: Int?, wasLive: Boolean, aspect: Float?, elementsVersion: Int,
+    )
+    @Query("DELETE FROM videos WHERE id IN (:ids)") suspend fun deleteVideos(ids: List<String>)
+    @Query("DELETE FROM trick_aliases WHERE `key` = :key") suspend fun deleteAlias(key: String)
+    @Query("UPDATE channels SET backfillDone = :done, lastSyncedAt = :t WHERE id = :id") suspend fun setImported(id: String, done: Boolean, t: Long)
+    @Query("SELECT * FROM channels WHERE id = :id") suspend fun channel(id: String): ChannelEntity?
 }
 
 @Database(
-    entities = [ChannelEntity::class, VideoEntity::class, SegmentEntity::class, TrickAlias::class, VideoElement::class],
-    version = 7,
+    entities = [ChannelEntity::class, VideoEntity::class, SegmentEntity::class, TrickAlias::class, VideoElement::class, PendingChange::class],
+    version = 8,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7),
+        AutoMigration(from = 7, to = 8),
     ],
 )
 abstract class YoyoDb : RoomDatabase() {

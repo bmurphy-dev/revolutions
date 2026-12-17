@@ -19,10 +19,15 @@ import androidx.navigation.compose.composable
 import androidx.navigation.NavType
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.room.withTransaction
 import dev.revolutions.data.Repository
+import dev.revolutions.data.ServerSync
+import dev.revolutions.data.TokenStore
 import dev.revolutions.data.YouTubeApi
 import dev.revolutions.data.YoyoDb
+import dev.revolutions.ui.AccountSection
 import dev.revolutions.ui.ChannelScreen
+import dev.revolutions.ui.SignInScreen
 import dev.revolutions.ui.HistoryScreen
 import dev.revolutions.ui.HomeScreen
 import dev.revolutions.ui.LocalSettings
@@ -40,20 +45,62 @@ import dev.revolutions.ui.ElementScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 
 class RevolutionsApp : Application() {
     /** Outlives every screen, so syncing isn't cancelled by navigation. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val settings by lazy { Settings(getSharedPreferences("settings", MODE_PRIVATE)) }
+    private val db by lazy { YoyoDb.create(this) }
+
+    /** The client build's sync with the server; null in the standalone build. */
+    private val server by lazy {
+        if (!BuildConfig.CLIENT || BuildConfig.SERVER_URL.isBlank()) null
+        else ServerSync(
+            db.dao(),
+            getSharedPreferences("server", MODE_PRIVATE),
+            TokenStore(getSharedPreferences("auth", MODE_PRIVATE)),
+            BuildConfig.SERVER_URL,
+            applySetting = { k, v -> withContext(Dispatchers.Main) { settings.applySynced(k, v) } },
+            applyHidden = { e, hidden ->
+                withContext(Dispatchers.Main) {
+                    val now = settings.hiddenElements
+                    settings.updateHiddenElements(if (hidden) now + e else now - e, fromSync = true)
+                }
+            },
+            localSettings = { settings.synced() },
+            localHidden = { settings.hiddenElements },
+            transaction = { block -> db.withTransaction { block() } },
+        )
+    }
+
     val repo by lazy { Repository(
-            YoyoDb.create(this).dao(), YouTubeApi.create(this), appScope,
+            db.dao(), YouTubeApi.create(this), appScope,
             getSharedPreferences("sync", MODE_PRIVATE),
+            server,
         ) }
+
+    /** Signs out; once the data is on the server, the device's copy goes (it returns on sign-in). */
+    fun signOut() = appScope.launch {
+        val srv = server ?: return@launch
+        if (srv.signOut()) db.clearAllTables()
+    }
 
     override fun onCreate() {
         super.onCreate()
         // Lets Chrome DevTools (chrome://inspect) attach to the player's WebView in debug builds.
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
+        server?.let { srv ->
+            settings.onChange = { k, v -> appScope.launch { srv.recordSetting(k, v); repo.syncInBackground() } }
+            settings.onHiddenChange = { e, hidden -> appScope.launch { srv.recordHidden(e, hidden); repo.syncInBackground() } }
+        }
         repo.syncInBackground()
     }
 }
@@ -64,9 +111,19 @@ class MainActivity : ComponentActivity() {
         val app = application as RevolutionsApp
         val repo = app.repo
         val settings = app.settings
+        val server = repo.server
         setContent {
             RevolutionsTheme(settings.theme) {
               val tutorial = remember { Tutorial(getSharedPreferences("tutorial", MODE_PRIVATE)) }
+              val user by (server?.user ?: remember { MutableStateFlow<dev.revolutions.data.ServerUser?>(null) }).collectAsState()
+              // "Not now" on the sign-in screen: the app runs from the phone's data until Settings signs in.
+              var skippedSignIn by rememberSaveable { mutableStateOf(false) }
+              if (server != null && user == null && !skippedSignIn) {
+                  SignInScreen(
+                      signIn = { token -> server.signIn(token); repo.syncInBackground() },
+                      onSkip = { skippedSignIn = true },
+                  )
+              } else
               CompositionLocalProvider(LocalTutorial provides tutorial, LocalSettings provides settings) {
                Box(Modifier.fillMaxSize()) {
                 val nav = rememberNavController()
@@ -96,6 +153,9 @@ class MainActivity : ComponentActivity() {
                                 nav.popBackStack("library", inclusive = false)
                             },
                             onBack = { nav.popBackStack() },
+                            account = server?.let {
+                                AccountSection(user?.email, onSignIn = { skippedSignIn = false }, onSignOut = { app.signOut(); skippedSignIn = false })
+                            },
                         )
                     }
                     composable("channel/{id}") { entry ->
