@@ -27,6 +27,11 @@ import dev.revolutions.data.YouTubeApi
 import dev.revolutions.data.YoyoDb
 import dev.revolutions.ui.AccountSection
 import dev.revolutions.ui.ChannelScreen
+import dev.revolutions.ui.ContestDivisionScreen
+import dev.revolutions.ui.ContestRoute
+import dev.revolutions.ui.ContestScreen
+import dev.revolutions.ui.ContestantScreen
+import dev.revolutions.ui.DivisionScreen
 import dev.revolutions.ui.SignInScreen
 import dev.revolutions.ui.HistoryScreen
 import dev.revolutions.ui.HomeScreen
@@ -140,6 +145,7 @@ class MainActivity : ComponentActivity() {
                             onOpenTrick = { key -> nav.navigate("trick/${Uri.encode(key)}") },
                             onOpenElement = { key -> nav.navigate("element/$key") },
                             onOpenChannel = { id -> nav.navigate("channel/$id") },
+                            onOpenContest = { nav.navigate(contestRoute(it)) },
                             onSources = { nav.navigate("sources") },
                             onHistory = { nav.navigate("history") },
                             onSettings = { nav.navigate("settings") },
@@ -186,6 +192,24 @@ class MainActivity : ComponentActivity() {
                             onBack = { nav.popBackStack() },
                         )
                     }
+                    composable("contest/{key}") { entry ->
+                        ContestScreen(repo, entry.arguments!!.getString("key")!!, onOpen = { nav.navigate(contestRoute(it)) },
+                            onBack = { nav.popBackStack() })
+                    }
+                    composable("contest/{key}/{division}") { entry ->
+                        ContestDivisionScreen(
+                            repo, entry.arguments!!.getString("key")!!, entry.arguments!!.getString("division")!!,
+                            onOpenVideo = { nav.navigate("player/$it") }, onBack = { nav.popBackStack() },
+                        )
+                    }
+                    composable("division/{key}") { entry ->
+                        DivisionScreen(repo, entry.arguments!!.getString("key")!!, onOpen = { nav.navigate(contestRoute(it)) },
+                            onBack = { nav.popBackStack() })
+                    }
+                    composable("contestant/{key}") { entry ->
+                        ContestantScreen(repo, entry.arguments!!.getString("key")!!, onOpenVideo = { nav.navigate("player/$it") },
+                            onBack = { nav.popBackStack() })
+                    }
                     composable("history") {
                         HistoryScreen(repo, onOpen = { nav.navigate("player/$it") }, onBack = { nav.popBackStack() })
                     }
@@ -219,4 +243,12 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+/** The route for a page under the Contests tab; keys hold spaces and bars, so they're encoded. */
+private fun contestRoute(r: ContestRoute): String = when (r) {
+    is ContestRoute.Contest -> "contest/${Uri.encode(r.key)}"
+    is ContestRoute.ContestDivision -> "contest/${Uri.encode(r.contestKey)}/${Uri.encode(r.divisionKey)}"
+    is ContestRoute.Division -> "division/${Uri.encode(r.key)}"
+    is ContestRoute.Player -> "contestant/${Uri.encode(r.key)}"
 }

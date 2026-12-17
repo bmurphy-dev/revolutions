@@ -227,6 +227,9 @@ interface YoyoDao {
            WHERE COALESCE(v.userKind, v.kind) = 'tutorial' ORDER BY v.publishedAt DESC"""
     )
     fun tricksWithChannel(): Flow<List<VideoWithChannel>>
+    /** Every video, for the Contests tab (#68), which reads contest freestyles from any kind's titles. */
+    @Query("SELECT v.*, c.title AS channelTitle FROM videos v JOIN channels c ON c.id = v.channelId ORDER BY v.publishedAt DESC")
+    fun allWithChannel(): Flow<List<VideoWithChannel>>
     @Query("SELECT * FROM trick_aliases") fun trickAliases(): Flow<List<TrickAlias>>
     @Upsert suspend fun upsertAliases(a: List<TrickAlias>)
     @Query("SELECT * FROM trick_aliases WHERE `key` IN (:keys)") suspend fun aliases(keys: List<String>): List<TrickAlias>

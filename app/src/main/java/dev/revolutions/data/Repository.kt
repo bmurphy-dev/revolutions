@@ -100,6 +100,9 @@ class Repository(
     val trickIndex: Flow<TrickIndex> =
         combine(dao.tricksWithChannel(), dao.trickAliases()) { v, a -> TrickIndex.build(v, a) }.flowOn(Dispatchers.Default)
 
+    /** Contest freestyles (#68), read from every video's title and grouped. Rebuilt off the main thread. */
+    val contestIndex: Flow<ContestIndex> = dao.allWithChannel().map { ContestIndex.build(it) }.flowOn(Dispatchers.Default)
+
     /** Puts one video under [name]; null = back to automatic, "" = not one trick. */
     suspend fun setVideoTrick(id: String, name: String?) { dao.setUserTrick(id, name?.trim()); changed(id) }
 

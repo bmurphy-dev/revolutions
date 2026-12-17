@@ -36,11 +36,13 @@ import kotlinx.coroutines.launch
 
 private enum class HomeTab(val label: String, val icon: ImageVector) {
     Tricks("Tricks", Icons.Default.School),
+    Contests("Contests", Icons.Default.EmojiEvents),
     Channels("Channels", Icons.Default.Subscriptions),
 }
 
 /**
- * The app's main screen: Tricks (tutorials from every channel) and Channels (a grid of the
+ * The app's main screen: Tricks (tutorials from every channel), Contests (contest freestyles by
+ * contest, division and player) and Channels (a grid of the
  * library's channels; each opens a page with just that channel's videos), switched by the
  * bottom bar.
  */
@@ -53,6 +55,7 @@ fun HomeScreen(
     onOpenTrick: (key: String) -> Unit,
     onOpenElement: (key: String) -> Unit,
     onOpenChannel: (channelId: String) -> Unit,
+    onOpenContest: (ContestRoute) -> Unit,
     onSources: () -> Unit,
     onHistory: () -> Unit,
     onSettings: () -> Unit,
@@ -125,6 +128,7 @@ fun HomeScreen(
                     Button(onClick = onSources) { Text("Choose channels") }
                 }
                 tab == HomeTab.Tricks -> TricksTab(repo, refreshing, ::refresh, onOpen, onOpenLoop, onOpenTrick, onOpenElement)
+                tab == HomeTab.Contests -> ContestsTab(repo, refreshing, ::refresh, onOpenContest, onSources)
                 else -> ChannelsTab(repo, list, refreshing, ::refresh, onOpenChannel, onSources)
             }
         }
@@ -342,6 +346,8 @@ internal fun VideoRow(
     /** Colours the second line when it names the video's trick. */
     accentSubtitle: Boolean = true,
     onChangeTrick: (() -> Unit)? = null,
+    /** The row's title; a contest freestyle shows its player instead of the video's title. */
+    title: String = v.title,
 ) {
     var menu by remember { mutableStateOf(false) }
     val tutorial = LocalTutorial.current
@@ -358,7 +364,7 @@ internal fun VideoRow(
     Box(modifier) {
         MediaRow(
             thumbnailUrl = v.thumbnailUrl,
-            title = v.title,
+            title = title,
             subtitle = subtitle,
             accentSubtitle = accentSubtitle,
             note = if (unclassified) "Unclassified" else null,
