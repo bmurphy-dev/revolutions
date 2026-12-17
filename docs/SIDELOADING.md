@@ -26,11 +26,7 @@ Either way you need Android 8.0 or newer.
 
 Obtainium may show a "rate limit" error if it checks GitHub a lot (it's mostly a problem with dozens of GitHub apps). Its wiki explains how to add a free GitHub token in Obtainium's settings to lift the limit: see [App Sources](https://wiki.obtainium.imranr.dev/sources).
 
-### The standalone build
-
-The app from the steps above is the main build: it signs in with Google and syncs your library, loops and favorites with the Revolutions server and its web app. The first time you sign in, anything already on the phone is uploaded, so updating from an older version keeps all of it.
-
-There's also a **standalone** build that keeps everything on the phone and talks to YouTube itself. It's published as a separate prerelease, `v0.1.<number>-standalone`. To follow it in Obtainium instead of the main build, edit the app in Obtainium and turn on **Include prereleases**, and set **Filter release titles by regular expression** to `standalone`. Both builds are the same app, so switching between them installs over the one you have.
+The app signs in with Google and syncs your library, loops and favorites with the Revolutions server and its web app. The first time you sign in, anything already on the phone is uploaded, so updating from an older version keeps all of it.
 
 ## Option 2: By hand
 
