@@ -19,6 +19,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.NavType
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.room.withTransaction
 import dev.revolutions.data.Repository
 import dev.revolutions.data.ServerSync
 import dev.revolutions.data.TokenStore
@@ -76,6 +77,7 @@ class RevolutionsApp : Application() {
             },
             localSettings = { settings.synced() },
             localHidden = { settings.hiddenElements },
+            transaction = { block -> db.withTransaction { block() } },
         )
     }
 

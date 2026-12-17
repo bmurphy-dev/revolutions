@@ -33,6 +33,8 @@ class ServerSync(
     /** Everything to upload on the first sign-in: settings and hidden elements. */
     private val localSettings: () -> Map<String, String?>,
     private val localHidden: () -> Set<String>,
+    /** Runs a block as one database transaction (a library page is thousands of rows). */
+    private val transaction: suspend (suspend () -> Unit) -> Unit = { it() },
 ) {
     private val _user = MutableStateFlow(tokens.user?.takeIf { tokens.refreshToken != null })
     /** The signed-in user; null when signed out. */
@@ -124,9 +126,11 @@ class ServerSync(
         }
         push()
         retryAdds()
-        pullUserData()
+        // The library first: the user's rows only apply to videos the device has.
         report("Checking for new videos…")
-        return pullLibrary(null)
+        val added = pullLibrary(null)
+        pullUserData()
+        return added
     }
 
     /** Channels still importing on the server, with their progress, to show while waiting. */
@@ -243,13 +247,18 @@ class ServerSync(
      */
     suspend fun pullLibrary(channel: String?): Int {
         var added = 0
+        var newChannel = false
         var cursor = if (channel != null) "0" else libraryCursor
         do {
             val page = api.library(cursor, channel)
-            added += store(page)
+            newChannel = newChannel || page.channels.any { dao.channel(it.id)?.title.isNullOrEmpty() }
+            transaction { added += store(page) }
             cursor = page.cursor
             if (channel == null) libraryCursor = cursor
         } while (page.more)
+        // A channel new to the device (added on another device, say): the user's rows on its
+        // videos were skipped before, so read them all again.
+        if (newChannel) syncCursor = "0"
         return added
     }
 
