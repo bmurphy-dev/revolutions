@@ -30,6 +30,8 @@ import dev.revolutions.ui.ChannelScreen
 import dev.revolutions.ui.ContestDivisionScreen
 import dev.revolutions.ui.ContestRoute
 import dev.revolutions.ui.ContestScreen
+import dev.revolutions.ui.MilestoneHost
+import dev.revolutions.ui.ProgressScreen
 import dev.revolutions.ui.ContestantScreen
 import dev.revolutions.ui.DivisionScreen
 import dev.revolutions.ui.SignInScreen
@@ -155,6 +157,7 @@ class MainActivity : ComponentActivity() {
                             onOpenContest = { nav.navigate(contestRoute(it)) },
                             onSources = { nav.navigate("sources") },
                             onHistory = { nav.navigate("history") },
+                            onProgress = { nav.navigate("progress") },
                             onSettings = { nav.navigate("settings") },
                         )
                     }
@@ -220,6 +223,9 @@ class MainActivity : ComponentActivity() {
                     composable("history") {
                         HistoryScreen(repo, onOpen = { nav.navigate("player/$it") }, onBack = { nav.popBackStack() })
                     }
+                    composable("progress") {
+                        ProgressScreen(repo, onOpenTrick = { key -> nav.navigate("trick/${Uri.encode(key)}") }, onBack = { nav.popBackStack() })
+                    }
                     composable("sources") {
                         SourcesScreen(repo, onBack = { nav.popBackStack() })
                     }
@@ -243,6 +249,11 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                MilestoneHost(
+                    repo,
+                    onOpenTrick = { key -> nav.navigate("trick/${Uri.encode(key)}") },
+                    onProgress = { nav.navigate("progress") { launchSingleTop = true } },
+                )
                 // Above every screen, including the player.
                 TutorialOverlay(tutorial)
                }

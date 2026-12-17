@@ -348,6 +348,8 @@ interface YoyoDao {
     @Query("DELETE FROM trick_status WHERE `key` = :key") suspend fun deleteTrickStatus(key: String)
     @Insert suspend fun logTrickStatuses(e: List<TrickStatusEvent>)
     @Query("SELECT * FROM trick_status_log ORDER BY at") suspend fun trickStatusLog(): List<TrickStatusEvent>
+    @Query("SELECT * FROM trick_status_log ORDER BY at") fun trickStatusEvents(): Flow<List<TrickStatusEvent>>
+    @Query("SELECT * FROM trick_status_log WHERE `key` = :key ORDER BY at") suspend fun trickStatusLogOf(key: String): List<TrickStatusEvent>
     @Query("UPDATE trick_status_log SET `key` = :to WHERE `key` = :from") suspend fun moveTrickStatusLog(from: String, to: String)
 }
 

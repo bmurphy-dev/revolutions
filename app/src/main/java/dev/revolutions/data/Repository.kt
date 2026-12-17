@@ -14,7 +14,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -110,9 +112,18 @@ class Repository(
     suspend fun setTrickStatus(key: String, status: TrickStatus?) {
         if (key == TrickIndex.UNMATCHED_KEY || dao.trickStatus(key)?.status == status?.key) return
         val at = System.currentTimeMillis()
+        val earlier = dao.trickStatusLogOf(key)
         if (status == null) dao.deleteTrickStatus(key) else dao.upsertTrickStatuses(listOf(TrickStatusEntity(key, status.key, at)))
         dao.logTrickStatuses(listOf(TrickStatusEvent(key = key, status = status?.key, at = at)))
+        Progress.milestone(key, status, earlier, at)?.let { _milestones.tryEmit(it) }
     }
+
+    private val _milestones = MutableSharedFlow<Milestone>(extraBufferCapacity = 4)
+    /** Each milestone as the user reaches it ([Progress.milestone]), for the app to mark. */
+    val milestones: SharedFlow<Milestone> = _milestones
+
+    /** Every status change, oldest first: the Leveling up screen's history. */
+    val trickStatusLog: Flow<List<TrickStatusEvent>> = dao.trickStatusEvents()
 
     /** Contest freestyles (#68), read from every video's title and grouped. Rebuilt off the main thread. */
     val contestIndex: Flow<ContestIndex> = dao.allWithChannel().map { ContestIndex.build(it) }.flowOn(Dispatchers.Default)
