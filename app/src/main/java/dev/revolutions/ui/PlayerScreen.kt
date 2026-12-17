@@ -213,9 +213,9 @@ fun PlayerScreen(
         }
     }
     // The trick this video teaches, for its other videos under the loops.
-    val trickIndex by repo.trickIndex.collectAsState(initial = null)
+    val trickIndex by repo.trickIndex.collectAsState()
     val trick = trickIndex?.trickOf(videoId)
-    val elementIndex by repo.elementIndex.collectAsState(initial = null)
+    val elementIndex by repo.elementIndex.collectAsState()
     val sections = @Composable { mod: Modifier, afterPick: () -> Unit ->
         Column(mod) {
             SectionsList(

@@ -67,8 +67,8 @@ fun TrickIndex.filter(query: String, onlyFav: Boolean): List<TrickGroup> {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, onOpenElement: (String) -> Unit, onBack: () -> Unit) {
-    val index by repo.trickIndex.collectAsState(initial = null)
-    val elements by repo.elementIndex.collectAsState(initial = null)
+    val index by repo.trickIndex.collectAsState()
+    val elements by repo.elementIndex.collectAsState()
     val scope = rememberCoroutineScope()
     // A rename changes the key; follow the trick to its new one.
     var key by rememberSaveable { mutableStateOf(trickKey) }
@@ -93,6 +93,7 @@ fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, on
             },
         )
     }) { pad ->
+        if (index == null) { Box(Modifier.padding(pad)) { LoadingState() }; return@Scaffold }
         val videos = if (unmatched) index?.unmatched.orEmpty() else group?.videos.orEmpty()
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             // The elements its videos name, most named first; each opens the tricks that use it.

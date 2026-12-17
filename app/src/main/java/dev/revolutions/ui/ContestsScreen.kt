@@ -45,7 +45,7 @@ private fun count(n: Int, one: String, many: String = one + "s") = if (n == 1) "
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, onOpen: (ContestRoute) -> Unit, onSources: () -> Unit) {
-    val index by repo.contestIndex.collectAsState(initial = null)
+    val index by repo.contestIndex.collectAsState()
     val status by repo.status.collectAsState()
     var view by rememberSaveable { mutableStateOf(ContestsView.Contests) }
     var onlyFav by rememberSaveable { mutableStateOf(false) }
@@ -74,7 +74,7 @@ fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, on
     }
 
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
-        val idx = index ?: return@PullToRefreshBox
+        val idx = index ?: run { LoadingState("Loading contests…"); return@PullToRefreshBox }
         // Filtering thousands of players is quick, but not free on every recomposition.
         val contests = remember(idx, query, onlyFav, view) { if (view == ContestsView.Contests) idx.filterContests(query, onlyFav) else emptyList() }
         val divisions = remember(idx, query, onlyFav, view) { if (view == ContestsView.Divisions) idx.filterDivisions(query, onlyFav) else emptyList() }
@@ -193,10 +193,10 @@ private fun NotFound(text: String, pad: PaddingValues) = Box(Modifier.padding(pa
 /** One contest in one year: its divisions under their play styles. */
 @Composable
 fun ContestScreen(repo: Repository, key: String, onOpen: (ContestRoute) -> Unit, onBack: () -> Unit) {
-    val index by repo.contestIndex.collectAsState(initial = null)
+    val index by repo.contestIndex.collectAsState()
     val contest = index?.contest(key)
     ContestPage(contest?.name ?: "", onBack = onBack) { pad ->
-        if (contest == null) { if (index != null) NotFound("This contest isn't in your library any more.", pad); return@ContestPage }
+        if (contest == null) { if (index != null) NotFound("This contest isn't in your library any more.", pad) else Box(Modifier.padding(pad)) { LoadingState() }; return@ContestPage }
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             sections(contest.divisions, { ContestIndex.styleGroup(it.key) }, { it.key }) { d ->
                 MediaRow(
@@ -213,11 +213,11 @@ fun ContestScreen(repo: Repository, key: String, onOpen: (ContestRoute) -> Unit,
 /** One division at one contest: its rounds, Final first, each in place order. */
 @Composable
 fun ContestDivisionScreen(repo: Repository, contestKey: String, divisionKey: String, onOpenVideo: (String) -> Unit, onBack: () -> Unit) {
-    val index by repo.contestIndex.collectAsState(initial = null)
+    val index by repo.contestIndex.collectAsState()
     val contest = index?.contest(contestKey)
     val division = contest?.division(divisionKey)
     ContestPage(division?.label ?: "", contest?.name, onBack) { pad ->
-        if (division == null) { if (index != null) NotFound("This division isn't in your library any more.", pad); return@ContestPage }
+        if (division == null) { if (index != null) NotFound("This division isn't in your library any more.", pad) else Box(Modifier.padding(pad)) { LoadingState() }; return@ContestPage }
         // No round header when the titles never say the round (the archive's).
         val headers = division.rounds.any { it.round != null }
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
@@ -234,10 +234,10 @@ fun ContestDivisionScreen(repo: Repository, contestKey: String, divisionKey: Str
 /** One division across contests: the contests that had it, newest first. */
 @Composable
 fun DivisionScreen(repo: Repository, key: String, onOpen: (ContestRoute) -> Unit, onBack: () -> Unit) {
-    val index by repo.contestIndex.collectAsState(initial = null)
+    val index by repo.contestIndex.collectAsState()
     val division = index?.division(key)
     ContestPage(division?.label ?: "", onBack = onBack) { pad ->
-        if (division == null) { if (index != null) NotFound("This division isn't in your library any more.", pad); return@ContestPage }
+        if (division == null) { if (index != null) NotFound("This division isn't in your library any more.", pad) else Box(Modifier.padding(pad)) { LoadingState() }; return@ContestPage }
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             items(division.contests, key = { it.contest.key }) { d ->
                 MediaRow(
@@ -254,10 +254,10 @@ fun DivisionScreen(repo: Repository, key: String, onOpen: (ContestRoute) -> Unit
 /** One player: their freestyles by year, newest first. */
 @Composable
 fun ContestantScreen(repo: Repository, key: String, onOpenVideo: (String) -> Unit, onBack: () -> Unit) {
-    val index by repo.contestIndex.collectAsState(initial = null)
+    val index by repo.contestIndex.collectAsState()
     val player = index?.player(key)
     ContestPage(player?.name ?: "", onBack = onBack) { pad ->
-        if (player == null) { if (index != null) NotFound("This player isn't in your library any more.", pad); return@ContestPage }
+        if (player == null) { if (index != null) NotFound("This player isn't in your library any more.", pad) else Box(Modifier.padding(pad)) { LoadingState() }; return@ContestPage }
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             sections(player.freestyles, { it.entry.year?.toString() ?: ContestIndex.YEAR_UNKNOWN }, { it.video.id }) { f ->
                 FreestyleRow(repo, f, playerLine(f), onOpenVideo)

@@ -156,8 +156,8 @@ fun ElementScreen(
 ) {
     val element = Elements.get(key)
     val name = element?.name ?: key
-    val tricks by repo.trickIndex.collectAsState(initial = null)
-    val elements by repo.elementIndex.collectAsState(initial = null)
+    val tricks by repo.trickIndex.collectAsState()
+    val elements by repo.elementIndex.collectAsState()
     val settings = LocalSettings.current
     val all = remember(tricks, elements) {
         val t = tricks; val e = elements
@@ -191,6 +191,7 @@ fun ElementScreen(
             },
         )
     }) { pad ->
+        if (all == null) { Box(Modifier.padding(pad)) { LoadingState() }; return@Scaffold }
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             if (settings != null && isHidden) item(key = "hidden") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen), verticalAlignment = Alignment.CenterVertically) {

@@ -166,7 +166,7 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
     val channel = channels?.firstOrNull { it.id == channelId }
     // The channel was removed (from Sources): nothing left to show.
     LaunchedEffect(channels) { if (channels != null && channel == null) onBack() }
-    val index by repo.trickIndex.collectAsState(initial = null)
+    val index by repo.trickIndex.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     // A new search starts at the top, so the best match isn't left above the first visible row.
     val list = rememberLazyListState()
@@ -175,7 +175,7 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
     var onlyTutorials by rememberSaveable { mutableStateOf(false) }
     var changing by remember { mutableStateOf<VideoEntity?>(null) }
     val videos by remember(query, onlyFav) { repo.videos(channelId, query, onlyFav) }.collectAsState(initial = null)
-    val elements by repo.elementIndex.collectAsState(initial = null)
+    val elements by repo.elementIndex.collectAsState()
     val hidden = LocalSettings.current?.hiddenElements.orEmpty()
     val shown = videos?.let { list -> if (onlyTutorials) list.filter { it.inTricks } else list }
         ?.filterNot { elements?.hides(it.id, hidden) == true }

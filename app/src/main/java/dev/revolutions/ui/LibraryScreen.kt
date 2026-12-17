@@ -150,8 +150,8 @@ private fun TricksTab(
     onOpenElement: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val index by repo.trickIndex.collectAsState(initial = null)
-    val elements by repo.elementIndex.collectAsState(initial = null)
+    val index by repo.trickIndex.collectAsState()
+    val elements by repo.elementIndex.collectAsState()
     val hidden = LocalSettings.current?.hiddenElements.orEmpty()
     val recent by repo.recent.collectAsState(initial = emptyList())
     val status by repo.status.collectAsState()
@@ -228,7 +228,8 @@ private fun TricksTab(
                     // Types and untyped elements; a search for "beefhook" finds Hook.
                     s.element.type == null && (search.isEmpty || (listOf(s.element) + Elements.descendants(s.element.key)).any { search.matches(it.name) })
                 }
-            if (idx != null && els != null && summary.isEmpty()) EmptyState(
+            if (idx == null || els == null) LoadingState()
+            else if (summary.isEmpty()) EmptyState(
                 if (!search.isEmpty) "No element matches \"$query\"."
                 else "No elements found yet. They're picked out of titles and descriptions as channels import.",
             )
@@ -236,8 +237,9 @@ private fun TricksTab(
         } else if (view == TricksView.ByTrick) {
             val tricks = idx?.filter(query, onlyFav)?.filterNot { els?.hides(it, hidden) == true }
             when {
-                tricks != null && tricks.isEmpty() && query.isNotBlank() -> EmptyState("No trick matches \"$query\".")
-                tricks != null && tricks.isEmpty() && onlyFav -> EmptyState("No favorites yet. Tap a video's star to add one.")
+                tricks == null -> LoadingState()
+                tricks.isEmpty() && query.isNotBlank() -> EmptyState("No trick matches \"$query\".")
+                tricks.isEmpty() && onlyFav -> EmptyState("No favorites yet. Tap a video's star to add one.")
                 else -> LazyColumn(Modifier.fillMaxSize(), state = trickList) {
                     if (showRecent) item(key = "recent") { RecentRow(recent, onOpen, onOpenLoop) }
                     items(tricks.orEmpty(), key = { it.key }) { g -> TrickRow(g) { onOpenTrick(g.key) } }
@@ -254,7 +256,9 @@ private fun TricksTab(
         } else {
             val list = videos?.filterNot { els?.hides(it.id, hidden) == true }
             val extra = others.filterNot { els?.hides(it.id, hidden) == true }
-            if (list != null && list.isEmpty() && extra.isEmpty()) {
+            if (list == null) {
+                LoadingState()
+            } else if (list.isEmpty() && extra.isEmpty()) {
                 EmptyState(
                     when {
                         status.running -> "Importing videos. They'll appear here as they arrive."

@@ -180,6 +180,27 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * A spinner (and a line of text) while a list is still being built, so a screen isn't blank.
+ * Scrollable like [EmptyState], so pull-to-refresh still works around it.
+ */
+@Composable
+fun LoadingState(text: String? = null) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            CircularProgressIndicator()
+            if (text != null) {
+                Spacer(Modifier.height(16.dp))
+                Text(text, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
 /** A centred message for an empty list. Scrollable so pull-to-refresh still works around it. */
 @Composable
 fun EmptyState(text: String, action: (@Composable () -> Unit)? = null) {
