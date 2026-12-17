@@ -18,6 +18,7 @@ import dev.revolutions.core.Elements
 import dev.revolutions.data.ElementIndex
 import dev.revolutions.data.ElementSummary
 import dev.revolutions.data.Repository
+import kotlinx.coroutines.launch
 
 /*
  * Known elements (#13): the slacks, whips, mounts and so on that tricks are built from, found
@@ -159,6 +160,7 @@ fun ElementScreen(
     val tricks by repo.trickIndex.collectAsState(initial = null)
     val elements by repo.elementIndex.collectAsState(initial = null)
     val settings = LocalSettings.current
+    val scope = rememberCoroutineScope()
     val all = remember(tricks, elements) {
         val t = tricks; val e = elements
         if (t == null || e == null) null else e.summary(t).associateBy { it.element.key }
@@ -246,7 +248,9 @@ fun ElementScreen(
                 }
                 return@LazyColumn
             }
-            items(s.tricks, key = { it.key }) { g -> TrickRow(g) { onOpenTrick(g.key) } }
+            items(s.tricks, key = { it.key }) { g ->
+                TrickRow(g, onSetStatus = { scope.launch { repo.setTrickStatus(g.key, it) } }) { onOpenTrick(g.key) }
+            }
             if (s.videos.isNotEmpty()) {
                 item(key = "loose") { SectionHeader("Not matched to a trick") }
                 items(s.videos, key = { it.video.id }) { vc ->

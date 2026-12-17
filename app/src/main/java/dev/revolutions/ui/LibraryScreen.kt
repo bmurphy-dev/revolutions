@@ -1,6 +1,8 @@
 package dev.revolutions.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -24,7 +26,10 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.revolutions.core.Classifier
 import dev.revolutions.core.Elements
+import dev.revolutions.core.TrickStatus
 import dev.revolutions.data.RecentItem
+import dev.revolutions.data.STATUS_NONE
+import dev.revolutions.data.passes
 import dev.revolutions.data.Repository
 import dev.revolutions.data.Search
 import dev.revolutions.data.SyncStatus
@@ -161,6 +166,8 @@ private fun TricksTab(
     val tour = LocalTutorial.current
     LaunchedEffect(view, tour?.step) { if (view == TricksView.Elements) tour?.complete(TutorialStep.ElementsView) }
     var onlyFav by rememberSaveable { mutableStateOf(false) }
+    // Trick statuses to narrow the lists to; none = no filter. Like Favorites, not kept between runs.
+    var statusFilter by rememberSaveable { mutableStateOf(listOf<String>()) }
     var query by rememberSaveable { mutableStateOf("") }
     val videoList = rememberLazyListState()
     val trickList = rememberLazyListState()
@@ -168,7 +175,7 @@ private fun TricksTab(
     // from Settings can find the library on Elements, filtered, or scrolled down.
     LaunchedEffect(tour?.step) {
         val step = tour?.step
-        if (step == TutorialStep.OpenVideo) { view = TricksView.Videos; onlyFav = false; query = "" }
+        if (step == TutorialStep.OpenVideo) { view = TricksView.Videos; onlyFav = false; statusFilter = emptyList(); query = "" }
         if (step == TutorialStep.OpenVideo || step == TutorialStep.LongPress) videoList.scrollToItem(0)
     }
     var changingTrick by remember { mutableStateOf<VideoEntity?>(null) }
@@ -209,16 +216,22 @@ private fun TricksTab(
         }
     }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.screen),
+        // Three chips don't fit a narrow phone: the row scrolls.
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.screen),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         FavoritesChip(onlyFav) { onlyFav = !onlyFav }
+        StatusFilterChip(statusFilter, { statusFilter = it })
         HideElementsChip(Modifier.tutorialTarget(TutorialStep.HideElements))
     }
 
     // Only on the plain view, so it doesn't get in the way of a search.
-    val showRecent = query.isBlank() && !onlyFav && recent.isNotEmpty()
+    val showRecent = query.isBlank() && !onlyFav && statusFilter.isEmpty() && recent.isNotEmpty()
     val idx = index
+    // A video goes by its trick's status; one with no trick counts as not started.
+    fun passes(videoId: String) = idx?.trickOf(videoId)?.passes(statusFilter) ?: (statusFilter.isEmpty() || STATUS_NONE in statusFilter)
+    val noneInStatus = "No tricks marked ${statusFilter.joinToString(" or ") { TrickStatus.fromKey(it)?.label ?: TrickStatus.NOT_STARTED }} yet. " +
+        "Long-press a trick in the Tricks view to set its status."
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
         val els = elements
         if (view == TricksView.Elements) {
@@ -234,14 +247,17 @@ private fun TricksTab(
             )
             else ElementList(summary, hidden, onOpenElement)
         } else if (view == TricksView.ByTrick) {
-            val tricks = idx?.filter(query, onlyFav)?.filterNot { els?.hides(it, hidden) == true }
+            val tricks = idx?.filter(query, onlyFav, statusFilter)?.filterNot { els?.hides(it, hidden) == true }
             when {
                 tricks != null && tricks.isEmpty() && query.isNotBlank() -> EmptyState("No trick matches \"$query\".")
+                tricks != null && tricks.isEmpty() && statusFilter.isNotEmpty() -> EmptyState(noneInStatus)
                 tricks != null && tricks.isEmpty() && onlyFav -> EmptyState("No favorites yet. Tap a video's star to add one.")
                 else -> LazyColumn(Modifier.fillMaxSize(), state = trickList) {
                     if (showRecent) item(key = "recent") { RecentRow(recent, onOpen, onOpenLoop) }
-                    items(tricks.orEmpty(), key = { it.key }) { g -> TrickRow(g) { onOpenTrick(g.key) } }
-                    if (idx != null && idx.unmatched.isNotEmpty() && query.isBlank() && !onlyFav) item(key = "unmatched") {
+                    items(tricks.orEmpty(), key = { it.key }) { g ->
+                        TrickRow(g, onSetStatus = { scope.launch { repo.setTrickStatus(g.key, it) } }) { onOpenTrick(g.key) }
+                    }
+                    if (idx != null && idx.unmatched.isNotEmpty() && query.isBlank() && !onlyFav && statusFilter.isEmpty()) item(key = "unmatched") {
                         MediaRow(
                             thumbnailUrl = idx.unmatched.first().video.thumbnailUrl,
                             title = "Not matched to a trick",
@@ -252,14 +268,15 @@ private fun TricksTab(
                 }
             }
         } else {
-            val list = videos?.filterNot { els?.hides(it.id, hidden) == true }
-            val extra = others.filterNot { els?.hides(it.id, hidden) == true }
+            val list = videos?.filter { passes(it.id) }?.filterNot { els?.hides(it.id, hidden) == true }
+            val extra = others.filter { passes(it.id) }.filterNot { els?.hides(it.id, hidden) == true }
             if (list != null && list.isEmpty() && extra.isEmpty()) {
                 EmptyState(
                     when {
                         status.running -> "Importing videos. They'll appear here as they arrive."
                         query.isNotBlank() -> "Nothing matches \"$query\"."
                         onlyFav -> "No favorites yet. Tap a video's star to add one."
+                        statusFilter.isNotEmpty() -> noneInStatus
                         hidden.isNotEmpty() && videos?.isNotEmpty() == true -> "Every video here includes a hidden element."
                         else -> "No tricks yet. Pull down to check for new videos."
                     },

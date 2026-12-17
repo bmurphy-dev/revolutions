@@ -9,6 +9,7 @@ import dev.revolutions.core.ChapterParser
 import dev.revolutions.core.Classifier
 import dev.revolutions.core.Elements
 import dev.revolutions.core.TrickNamer
+import dev.revolutions.core.TrickStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,7 +99,20 @@ class Repository(
 
     /** Every video in Tricks, grouped by the trick it teaches. Rebuilt off the main thread. */
     val trickIndex: Flow<TrickIndex> =
-        combine(dao.tricksWithChannel(), dao.trickAliases()) { v, a -> TrickIndex.build(v, a) }.flowOn(Dispatchers.Default)
+        combine(dao.tricksWithChannel(), dao.trickAliases(), dao.trickStatuses()) { v, a, s ->
+            TrickIndex.build(v, a, s.associate { it.key to it.status })
+        }.flowOn(Dispatchers.Default)
+
+    /**
+     * Marks the user's progress with a trick; null = not started. Each change is logged with
+     * its time. Kept on this device for now: the server doesn't take statuses yet.
+     */
+    suspend fun setTrickStatus(key: String, status: TrickStatus?) {
+        if (key == TrickIndex.UNMATCHED_KEY || dao.trickStatus(key)?.status == status?.key) return
+        val at = System.currentTimeMillis()
+        if (status == null) dao.deleteTrickStatus(key) else dao.upsertTrickStatuses(listOf(TrickStatusEntity(key, status.key, at)))
+        dao.logTrickStatuses(listOf(TrickStatusEvent(key = key, status = status?.key, at = at)))
+    }
 
     /** Contest freestyles (#68), read from every video's title and grouped. Rebuilt off the main thread. */
     val contestIndex: Flow<ContestIndex> = dao.allWithChannel().map { ContestIndex.build(it) }.flowOn(Dispatchers.Default)
@@ -121,7 +135,20 @@ class Repository(
         dao.renameUserTricks(group.videos.map { it.video.id }, clean)
         autoKeys.forEach { server?.recordAlias(it, clean) }
         changed(*previousUserTricks.map { it.first }.toTypedArray())
+        // The trick's status is kept by key, so it follows the trick to its new one.
+        val newKey = TrickNamer.Trick(group.style, clean).key
+        val moved = dao.trickStatus(group.key).takeIf { newKey != group.key }
+        val target = dao.trickStatus(newKey)
+        if (moved != null) {
+            dao.deleteTrickStatus(group.key)
+            mergedStatus(moved, target, newKey)?.let { dao.upsertTrickStatuses(listOf(it)) }
+            dao.moveTrickStatusLog(group.key, newKey)
+        }
         return {
+            if (moved != null) {
+                if (target == null) dao.deleteTrickStatus(newKey)
+                dao.upsertTrickStatuses(listOfNotNull(moved, target))
+            }
             dao.deleteAliases(autoKeys)
             dao.upsertAliases(previousAliases)
             previousUserTricks.forEach { (id, n) -> dao.setUserTrick(id, n) }

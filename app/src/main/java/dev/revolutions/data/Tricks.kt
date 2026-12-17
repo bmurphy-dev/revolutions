@@ -2,6 +2,7 @@ package dev.revolutions.data
 
 import dev.revolutions.core.Elements
 import dev.revolutions.core.TrickGrouping
+import dev.revolutions.core.TrickStatus
 
 /** Videos grouped by the trick they teach (F15): one entry in the Tricks view. */
 data class TrickGroup(
@@ -9,6 +10,8 @@ data class TrickGroup(
     val name: String,
     val style: String,
     val videos: List<VideoWithChannel>,
+    /** The user's progress with it; null = not started. */
+    val status: TrickStatus? = null,
 ) {
     val channelCount = videos.map { it.video.channelId }.distinct().size
 }
@@ -26,8 +29,9 @@ data class TrickIndex(val groups: List<TrickGroup>, val unmatched: List<VideoWit
         /**
          * Groups videos by trick. Per video: the user's own trick if set ("" = none), else the
          * name from its title, renamed by any alias the user made for that name's key.
+         * [statuses] are the user's, by trick key; one this version doesn't know reads as none.
          */
-        fun build(videos: List<VideoWithChannel>, aliases: List<TrickAlias>): TrickIndex {
+        fun build(videos: List<VideoWithChannel>, aliases: List<TrickAlias>, statuses: Map<String, String> = emptyMap()): TrickIndex {
             val grouped = TrickGrouping.group(
                 videos,
                 aliases.associate { it.key to it.name },
@@ -35,9 +39,29 @@ data class TrickIndex(val groups: List<TrickGroup>, val unmatched: List<VideoWit
                 channelTitle = { it.channelTitle },
                 userTrick = { it.video.userTrick },
             )
-            return TrickIndex(grouped.groups.map { TrickGroup(it.key, it.name, it.style, it.items) }, grouped.unmatched)
+            return TrickIndex(grouped.groups.map { TrickGroup(it.key, it.name, it.style, it.items, TrickStatus.fromKey(statuses[it.key])) }, grouped.unmatched)
         }
     }
+}
+
+/** "Not started" in a status filter, beside the [TrickStatus] keys. */
+const val STATUS_NONE = "none"
+
+/**
+ * Whether a trick passes the status filter. With no filter everything shows except tricks the
+ * user skipped; a filter shows exactly the statuses picked.
+ */
+fun TrickGroup.passes(statuses: Collection<String>): Boolean =
+    if (statuses.isEmpty()) status != TrickStatus.Skipped else (status?.key ?: STATUS_NONE) in statuses
+
+/**
+ * A trick renamed or merged into another: which status the new key ends up with. The moved
+ * trick's own, unless the one it merges into has a status changed more recently.
+ */
+fun mergedStatus(moved: TrickStatusEntity?, target: TrickStatusEntity?, newKey: String): TrickStatusEntity? = when {
+    moved == null -> target
+    target == null || moved.updatedAt > target.updatedAt -> moved.copy(key = newKey)
+    else -> target
 }
 
 /**

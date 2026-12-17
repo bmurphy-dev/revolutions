@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -20,6 +21,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import dev.revolutions.core.TrickStatus
 
 enum class ThemeMode(val label: String) { System("System"), Light("Light"), Dark("Dark") }
 
@@ -40,6 +42,10 @@ class Settings(private val prefs: SharedPreferences) {
     var hiddenElements by mutableStateOf(prefs.getStringSet(KEY_HIDDEN_ELEMENTS, null).orEmpty().toSet())
         private set
 
+    /** The optional trick statuses the user has switched on, by key ([TrickStatus.optional]). */
+    var optionalStatuses by mutableStateOf(prefs.getStringSet(KEY_OPTIONAL_STATUSES, null).orEmpty().toSet())
+        private set
+
     /** Client build: told about each change the user makes, to sync it ([SYNCED] keys). */
     var onChange: ((key: String, value: String?) -> Unit)? = null
     var onHiddenChange: ((element: String, hidden: Boolean) -> Unit)? = null
@@ -52,6 +58,12 @@ class Settings(private val prefs: SharedPreferences) {
             (keys - before).forEach { onHiddenChange?.invoke(it, true) }
             (before - keys).forEach { onHiddenChange?.invoke(it, false) }
         }
+    }
+
+    /** Not synced yet: the server doesn't take trick statuses. */
+    fun updateOptionalStatuses(keys: Set<String>) {
+        optionalStatuses = keys
+        prefs.edit { putStringSet(KEY_OPTIONAL_STATUSES, keys) }
     }
 
     fun updateTheme(mode: ThemeMode, fromSync: Boolean = false) {
@@ -93,6 +105,7 @@ class Settings(private val prefs: SharedPreferences) {
         const val KEY_RATE = "default_loop_rate"
         const val KEY_FRAME_STEP = "frame_step"
         const val KEY_HIDDEN_ELEMENTS = "hidden_elements"
+        const val KEY_OPTIONAL_STATUSES = "optional_statuses"
     }
 }
 
@@ -168,6 +181,24 @@ fun SettingsScreen(
                         shape = SegmentedButtonDefaults.itemShape(i, FRAME_STEP_OPTIONS.size),
                     ) { Text("$n") }
                 }
+            }
+
+            SectionHeader("Trick progress")
+            SettingLabel(
+                "More statuses",
+                "Every trick can be Want to learn, Learning, Landed or Mastered. Switch on any others you'd use. " +
+                    "Switching one off leaves the tricks already marked with it as they are.",
+            )
+            TrickStatus.entries.filter { it.optional }.forEach { status ->
+                val on = status.key in settings.optionalStatuses
+                val toggle = { settings.updateOptionalStatuses(if (on) settings.optionalStatuses - status.key else settings.optionalStatuses + status.key) }
+                ListItem(
+                    headlineContent = { Text(status.label) },
+                    supportingContent = { Text(status.hint) },
+                    leadingContent = { Icon(status.icon, null) },
+                    trailingContent = { Switch(on, onCheckedChange = null) },
+                    modifier = Modifier.toggleable(on, role = Role.Switch, onValueChange = { toggle() }),
+                )
             }
 
             SectionHeader("Appearance")

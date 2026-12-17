@@ -98,6 +98,19 @@ data class SegmentEntity(
 @Entity(tableName = "trick_aliases")
 data class TrickAlias(@PrimaryKey val key: String, val name: String)
 
+/** The user's progress with a trick, by trick key like [TrickAlias]. No row = not started. */
+@Entity(tableName = "trick_status")
+data class TrickStatusEntity(@PrimaryKey val key: String, val status: String, val updatedAt: Long)
+
+/** Every status change, for progress over time. [status] null = back to not started. */
+@Entity(tableName = "trick_status_log", indices = [Index("key")])
+data class TrickStatusEvent(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val key: String,
+    val status: String?,
+    val at: Long,
+)
+
 /**
  * One mention of a known element (#13, [Elements]) in a video: from its title or description
  * ([sec] null), or a chapter that names it ([sec] its start).
@@ -325,16 +338,28 @@ interface YoyoDao {
     @Query("DELETE FROM trick_aliases WHERE `key` = :key") suspend fun deleteAlias(key: String)
     @Query("UPDATE channels SET backfillDone = :done, lastSyncedAt = :t WHERE id = :id") suspend fun setImported(id: String, done: Boolean, t: Long)
     @Query("SELECT * FROM channels WHERE id = :id") suspend fun channel(id: String): ChannelEntity?
+
+    // ---- Trick statuses -------------------------------------------------------------------------
+
+    @Query("SELECT * FROM trick_status") fun trickStatuses(): Flow<List<TrickStatusEntity>>
+    @Query("SELECT * FROM trick_status") suspend fun trickStatusesOnce(): List<TrickStatusEntity>
+    @Query("SELECT * FROM trick_status WHERE `key` = :key") suspend fun trickStatus(key: String): TrickStatusEntity?
+    @Upsert suspend fun upsertTrickStatuses(s: List<TrickStatusEntity>)
+    @Query("DELETE FROM trick_status WHERE `key` = :key") suspend fun deleteTrickStatus(key: String)
+    @Insert suspend fun logTrickStatuses(e: List<TrickStatusEvent>)
+    @Query("SELECT * FROM trick_status_log ORDER BY at") suspend fun trickStatusLog(): List<TrickStatusEvent>
+    @Query("UPDATE trick_status_log SET `key` = :to WHERE `key` = :from") suspend fun moveTrickStatusLog(from: String, to: String)
 }
 
 @Database(
-    entities = [ChannelEntity::class, VideoEntity::class, SegmentEntity::class, TrickAlias::class, VideoElement::class, PendingChange::class],
-    version = 8,
+    entities = [ChannelEntity::class, VideoEntity::class, SegmentEntity::class, TrickAlias::class, VideoElement::class, PendingChange::class,
+        TrickStatusEntity::class, TrickStatusEvent::class],
+    version = 9,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7),
-        AutoMigration(from = 7, to = 8),
+        AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9),
     ],
 )
 abstract class YoyoDb : RoomDatabase() {

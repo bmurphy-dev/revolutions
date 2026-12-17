@@ -95,7 +95,14 @@ class RevolutionsApp : Application() {
     /** Signs out; once the data is on the server, the device's copy goes (it returns on sign-in). */
     fun signOut() = appScope.launch {
         val srv = server ?: return@launch
-        if (srv.signOut()) db.clearAllTables()
+        if (srv.signOut()) {
+            // Trick statuses aren't on the server yet, so they'd be lost with the rest: kept.
+            val statuses = db.dao().trickStatusesOnce()
+            val log = db.dao().trickStatusLog()
+            db.clearAllTables()
+            db.dao().upsertTrickStatuses(statuses)
+            db.dao().logTrickStatuses(log)
+        }
     }
 
     override fun onCreate() {

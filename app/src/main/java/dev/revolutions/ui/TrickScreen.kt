@@ -14,28 +14,37 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.revolutions.core.TrickNamer
+import dev.revolutions.core.TrickStatus
 import dev.revolutions.data.Repository
 import dev.revolutions.data.Search
 import dev.revolutions.data.TrickGroup
 import dev.revolutions.data.TrickIndex
 import dev.revolutions.data.VideoWithChannel
+import dev.revolutions.data.passes
 import kotlinx.coroutines.launch
 
-/** One trick in the Tricks view. */
+/** One trick in the Tricks view. With [onSetStatus], a long-press picks its status. */
 @Composable
-fun TrickRow(g: TrickGroup, onClick: () -> Unit) {
+fun TrickRow(g: TrickGroup, onSetStatus: ((TrickStatus?) -> Unit)? = null, onClick: () -> Unit) {
     val videos = if (g.videos.size == 1) "1 video" else "${g.videos.size} videos"
     val channels = if (g.channelCount > 1) "${g.channelCount} channels" else g.videos.first().channelTitle
-    MediaRow(
-        thumbnailUrl = g.videos.first().video.thumbnailUrl,
-        title = g.name,
-        subtitle = "$videos  ·  $channels",
-        onClick = onClick,
-    ) {
-        if (g.style != TrickNamer.DEFAULT_STYLE) StyleBadge(g.style, Modifier.padding(end = 12.dp))
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        MediaRow(
+            thumbnailUrl = g.videos.first().video.thumbnailUrl,
+            title = g.name,
+            subtitle = "$videos  ·  $channels",
+            onClick = onClick,
+            onLongClick = onSetStatus?.let { { menu = true } },
+        ) {
+            g.status?.let { StatusBadge(it, Modifier.padding(end = 12.dp)) }
+            if (g.style != TrickNamer.DEFAULT_STYLE) StyleBadge(g.style, Modifier.padding(end = 12.dp))
+        }
+        if (onSetStatus != null) StatusMenu(menu, g.status, onSetStatus, { menu = false }, offset = DpOffset(Dimens.screen, 0.dp))
     }
 }
 
@@ -48,11 +57,12 @@ fun StyleBadge(style: String, modifier: Modifier = Modifier) {
 
 /**
  * The tricks matching a search ([Search]): by trick name or by any of its videos' titles.
- * Tricks whose name has the words come first, then those found through a title.
+ * Tricks whose name has the words come first, then those found through a title. [statuses]
+ * narrows it to tricks in those statuses ([passes]).
  */
-fun TrickIndex.filter(query: String, onlyFav: Boolean): List<TrickGroup> {
+fun TrickIndex.filter(query: String, onlyFav: Boolean, statuses: Collection<String> = emptyList()): List<TrickGroup> {
     val search = Search(query)
-    val shown = groups.filter { g -> !onlyFav || g.videos.any { it.video.favorite } }
+    val shown = groups.filter { g -> (!onlyFav || g.videos.any { it.video.favorite }) && g.passes(statuses) }
     if (search.isEmpty) return shown
     return shown.mapNotNull { g ->
         val rank = when {
@@ -97,6 +107,13 @@ fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, on
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             // The elements its videos name, most named first; each opens the tricks that use it.
             val els = group?.let { g -> elements?.of(g)?.map { it.first } }.orEmpty()
+            if (group != null) item(key = "status") {
+                StatusPicker(
+                    group.status,
+                    onPick = { scope.launch { repo.setTrickStatus(group.key, it) } },
+                    Modifier.padding(horizontal = Dimens.screen).padding(bottom = 4.dp),
+                )
+            }
             if (els.isNotEmpty()) item(key = "elements") {
                 ElementChips(els, onOpenElement, Modifier.padding(horizontal = Dimens.screen).padding(bottom = 4.dp))
             }
